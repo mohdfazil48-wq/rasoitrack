@@ -613,6 +613,19 @@ def delete_entry(entry_id):
     return redirect(url_for("dashboard"))
 
 
+@app.route("/entries/reset-all", methods=["POST"])
+@login_required
+def reset_all_entries():
+    db = get_db()
+    today = datetime.now().strftime("%Y-%m-%d")
+    db.execute(
+        "UPDATE entries SET status = 'Nahi', quantity = '0', entry_date = ? WHERE user_id = ?",
+        (today, session["user_id"]),
+    )
+    db.commit()
+    session["notice"] = "Sab items ko 'Nahi ❌' (0) par reset kar diya gaya hai."
+    return redirect(url_for("dashboard"))
+
 @app.route("/logout")
 def logout():
     session.clear()
