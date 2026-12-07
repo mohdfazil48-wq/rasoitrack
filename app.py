@@ -507,7 +507,33 @@ def reset_pin():
 
 @app.route("/dashboard")
 @login_required
+def sync_user_units(user_id):
+    db = get_db()
+    rows = db.execute("SELECT id, title, category, status, quantity FROM entries WHERE user_id = ?", (user_id,)).fetchall()
+    changed = False
+    for r in rows:
+        is_liq = is_liquid_item(r["title"], r["category"])
+        raw_q = (r["quantity"] or "").strip()
+        num = parse_qty_number(raw_q)
+        target_unit = "L" if is_liq else "gm"
+        # If quantity has no unit or wrong unit (e.g. '0', '1', '1 kg', etc.), normalize to L or gm
+        if not raw_q.endswith(f" {target_unit}"):
+            if r["status"] == "Nahi" or num <= 0:
+                new_q = f"0 {target_unit}"
+                new_status = "Nahi"
+            else:
+                new_q = format_qty(num, is_liq)
+                new_status = "Hai"
+            db.execute(
+                "UPDATE entries SET quantity = ?, status = ? WHERE id = ?",
+                (new_q, new_status, r["id"]),
+            )
+            changed = True
+    if changed:
+        db.commit()
+
 def dashboard():
+    sync_user_units(session["user_id"])
     db = get_db()
     uid = session["user_id"]
 
