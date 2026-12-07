@@ -1,3 +1,4 @@
+import re
 import os
 import sqlite3
 from datetime import datetime
@@ -22,61 +23,61 @@ CATEGORIES = [
 
 DEFAULT_SHIA_KITCHEN_ITEMS = [
     # Oil & Ghee
-    ("Mustard Oil (Sarson ka Tel)", "Oil & Ghee", "Nahi", "0"),
-    ("Refined / Sunflower Cooking Oil", "Oil & Ghee", "Nahi", "0"),
-    ("Desi Ghee", "Oil & Ghee", "Nahi", "0"),
-    ("Olive Oil", "Oil & Ghee", "Nahi", "0"),
+    ("Mustard Oil (Sarson ka Tel)", "Oil & Ghee", "Nahi", "0 L"),
+    ("Refined / Sunflower Cooking Oil", "Oil & Ghee", "Nahi", "0 L"),
+    ("Desi Ghee", "Oil & Ghee", "Nahi", "0 L"),
+    ("Olive Oil", "Oil & Ghee", "Nahi", "0 L"),
     # Atta & Rice
-    ("Wheat Flour (Chakki Atta)", "Atta & Rice", "Nahi", "0"),
-    ("Basmati Rice (Biryani / Pulao)", "Atta & Rice", "Nahi", "0"),
-    ("Daily Steam / Sella Rice", "Atta & Rice", "Nahi", "0"),
-    ("Besan (Gram Flour)", "Atta & Rice", "Nahi", "0"),
-    ("Sooji / Rava", "Atta & Rice", "Nahi", "0"),
-    ("Maida", "Atta & Rice", "Nahi", "0"),
-    ("Poha / Daliya", "Atta & Rice", "Nahi", "0"),
+    ("Wheat Flour (Chakki Atta)", "Atta & Rice", "Nahi", "0 gm"),
+    ("Basmati Rice (Biryani / Pulao)", "Atta & Rice", "Nahi", "0 gm"),
+    ("Daily Steam / Sella Rice", "Atta & Rice", "Nahi", "0 gm"),
+    ("Besan (Gram Flour)", "Atta & Rice", "Nahi", "0 gm"),
+    ("Sooji / Rava", "Atta & Rice", "Nahi", "0 gm"),
+    ("Maida", "Atta & Rice", "Nahi", "0 gm"),
+    ("Poha / Daliya", "Atta & Rice", "Nahi", "0 gm"),
     # Dal & Pulses
-    ("Arhar / Toor Dal", "Dal & Pulses", "Nahi", "0"),
-    ("Chana Dal", "Dal & Pulses", "Nahi", "0"),
-    ("Masoor Dal (Red/Black)", "Dal & Pulses", "Nahi", "0"),
-    ("Moong Dal", "Dal & Pulses", "Nahi", "0"),
-    ("Kabuli Chana (Safed Chana)", "Dal & Pulses", "Nahi", "0"),
-    ("Kala Chana", "Dal & Pulses", "Nahi", "0"),
-    ("Rajma", "Dal & Pulses", "Nahi", "0"),
+    ("Arhar / Toor Dal", "Dal & Pulses", "Nahi", "0 gm"),
+    ("Chana Dal", "Dal & Pulses", "Nahi", "0 gm"),
+    ("Masoor Dal (Red/Black)", "Dal & Pulses", "Nahi", "0 gm"),
+    ("Moong Dal", "Dal & Pulses", "Nahi", "0 gm"),
+    ("Kabuli Chana (Safed Chana)", "Dal & Pulses", "Nahi", "0 gm"),
+    ("Kala Chana", "Dal & Pulses", "Nahi", "0 gm"),
+    ("Rajma", "Dal & Pulses", "Nahi", "0 gm"),
     # Sugar, Tea & Salt
-    ("Sugar (Cheeni)", "Sugar, Tea & Salt", "Nahi", "0"),
-    ("Jaggery (Gur)", "Sugar, Tea & Salt", "Nahi", "0"),
-    ("Iodized Salt (Namak)", "Sugar, Tea & Salt", "Nahi", "0"),
-    ("Sendha / Kala Namak", "Sugar, Tea & Salt", "Nahi", "0"),
-    ("Tea Leaves (Chai Patti)", "Sugar, Tea & Salt", "Nahi", "0"),
-    ("Coffee", "Sugar, Tea & Salt", "Nahi", "0"),
+    ("Sugar (Cheeni)", "Sugar, Tea & Salt", "Nahi", "0 gm"),
+    ("Jaggery (Gur)", "Sugar, Tea & Salt", "Nahi", "0 gm"),
+    ("Iodized Salt (Namak)", "Sugar, Tea & Salt", "Nahi", "0 gm"),
+    ("Sendha / Kala Namak", "Sugar, Tea & Salt", "Nahi", "0 gm"),
+    ("Tea Leaves (Chai Patti)", "Sugar, Tea & Salt", "Nahi", "0 gm"),
+    ("Coffee", "Sugar, Tea & Salt", "Nahi", "0 gm"),
     # Spices & Masale
-    ("Haldi (Turmeric Powder)", "Spices & Masale", "Nahi", "0"),
-    ("Lal Mirch (Red Chilli Powder)", "Spices & Masale", "Nahi", "0"),
-    ("Dhaniya (Coriander Powder)", "Spices & Masale", "Nahi", "0"),
-    ("Garam Masala", "Spices & Masale", "Nahi", "0"),
-    ("Jeera (Cumin Seeds)", "Spices & Masale", "Nahi", "0"),
-    ("Kali Mirch (Black Pepper)", "Spices & Masale", "Nahi", "0"),
-    ("Chhoti Elaichi & Laung (Cardamom/Cloves)", "Spices & Masale", "Nahi", "0"),
-    ("Badi Elaichi & Dalchini (Cinnamon)", "Spices & Masale", "Nahi", "0"),
-    ("Ginger-Garlic Paste", "Spices & Masale", "Nahi", "0"),
-    ("Biryani / Pulao Masala", "Spices & Masale", "Nahi", "0"),
-    ("Nihari / Haleem / Korma Masala", "Spices & Masale", "Nahi", "0"),
+    ("Haldi (Turmeric Powder)", "Spices & Masale", "Nahi", "0 gm"),
+    ("Lal Mirch (Red Chilli Powder)", "Spices & Masale", "Nahi", "0 gm"),
+    ("Dhaniya (Coriander Powder)", "Spices & Masale", "Nahi", "0 gm"),
+    ("Garam Masala", "Spices & Masale", "Nahi", "0 gm"),
+    ("Jeera (Cumin Seeds)", "Spices & Masale", "Nahi", "0 gm"),
+    ("Kali Mirch (Black Pepper)", "Spices & Masale", "Nahi", "0 gm"),
+    ("Chhoti Elaichi & Laung (Cardamom/Cloves)", "Spices & Masale", "Nahi", "0 gm"),
+    ("Badi Elaichi & Dalchini (Cinnamon)", "Spices & Masale", "Nahi", "0 gm"),
+    ("Ginger-Garlic Paste", "Spices & Masale", "Nahi", "0 gm"),
+    ("Biryani / Pulao Masala", "Spices & Masale", "Nahi", "0 gm"),
+    ("Nihari / Haleem / Korma Masala", "Spices & Masale", "Nahi", "0 gm"),
     # Dry Fruits & Niyaz Specials
-    ("Khajoor (Dates - Ajwa / Kimia)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Badam (Almonds)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Kaju (Cashews)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Kishmish (Raisins)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Makhana (Fox Nuts)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Seviyan (Vermicelli - Sheer Khurma/Zarda)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Rooh Afza / Sharbat", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Kewra Water", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Gulab Jal (Rose Water)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Zafran (Saffron)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
-    ("Sabudana", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
+    ("Khajoor (Dates - Ajwa / Kimia)", "Dry Fruits & Niyaz Specials", "Nahi", "0 gm"),
+    ("Badam (Almonds)", "Dry Fruits & Niyaz Specials", "Nahi", "0 gm"),
+    ("Kaju (Cashews)", "Dry Fruits & Niyaz Specials", "Nahi", "0 gm"),
+    ("Kishmish (Raisins)", "Dry Fruits & Niyaz Specials", "Nahi", "0 gm"),
+    ("Makhana (Fox Nuts)", "Dry Fruits & Niyaz Specials", "Nahi", "0 gm"),
+    ("Seviyan (Vermicelli - Sheer Khurma/Zarda)", "Dry Fruits & Niyaz Specials", "Nahi", "0 gm"),
+    ("Rooh Afza / Sharbat", "Dry Fruits & Niyaz Specials", "Nahi", "0 L"),
+    ("Kewra Water", "Dry Fruits & Niyaz Specials", "Nahi", "0 L"),
+    ("Gulab Jal (Rose Water)", "Dry Fruits & Niyaz Specials", "Nahi", "0 L"),
+    ("Zafran (Saffron)", "Dry Fruits & Niyaz Specials", "Nahi", "0 gm"),
+    ("Sabudana", "Dry Fruits & Niyaz Specials", "Nahi", "0 gm"),
     # Dairy & Fresh
-    ("Milk / Dahi", "Dairy & Fresh", "Nahi", "0"),
-    ("Onions (Pyaz) & Potatoes (Aloo)", "Dairy & Fresh", "Nahi", "0"),
-    ("Tomatoes, Ginger & Green Chillies", "Dairy & Fresh", "Nahi", "0"),
+    ("Milk / Dahi", "Dairy & Fresh", "Nahi", "0 L"),
+    ("Onions (Pyaz) & Potatoes (Aloo)", "Dairy & Fresh", "Nahi", "0 gm"),
+    ("Tomatoes, Ginger & Green Chillies", "Dairy & Fresh", "Nahi", "0 gm"),
 ]
 
 
@@ -585,21 +586,75 @@ def add_entry():
     return redirect(url_for("dashboard"))
 
 
+LIQUID_KEYWORDS = (
+    "oil", "tel", "ghee", "milk", "doodh", "vinegar", "sirka",
+    "rooh afza", "sharbat", "kewra", "gulab", "rose water",
+    "honey", "shahad", "sauce", "juice", "water", "cream", "curd", "dahi"
+)
+
+def is_liquid_item(title, category=""):
+    text = f"{title} {category}".lower()
+    return any(k in text for k in LIQUID_KEYWORDS)
+
+def format_qty(num, is_liq):
+    if num <= 0:
+        return "0 L" if is_liq else "0 gm"
+    if is_liq:
+        val = f"{num:.2f}".rstrip("0").rstrip(".")
+        return f"{val} L"
+    return f"{int(round(num))} gm"
+
+def parse_qty_number(qty_str):
+    if not qty_str:
+        return 0.0
+    m = re.search(r"(\d+(?:\.\d+)?)", str(qty_str))
+    return float(m.group(1)) if m else 0.0
+
 @app.route("/entries/<int:entry_id>/quick", methods=["POST"])
 @login_required
 def quick_update(entry_id):
-    status = request.form.get("status", "Hai").strip()
-    quantity = request.form.get("quantity", "").strip()
-    if status == "Nahi" and not quantity:
-        quantity = "0"
     db = get_db()
+    row = db.execute(
+        "SELECT title, category, status, quantity FROM entries WHERE id = ? AND user_id = ?",
+        (entry_id, session["user_id"]),
+    ).fetchone()
+    if not row:
+        return redirect(url_for("dashboard"))
+
+    is_liq = is_liquid_item(row["title"], row["category"])
+    step_delta = request.form.get("delta", "").strip()
+    raw_qty = request.form.get("quantity", "").strip()
+    status = request.form.get("status", row["status"] or "Nahi").strip()
+
+    if step_delta in ("inc", "dec"):
+        cur_num = parse_qty_number(row["quantity"])
+        inc_val = 0.5 if is_liq else 100.0
+        new_num = cur_num + inc_val if step_delta == "inc" else max(0.0, cur_num - inc_val)
+        status = "Hai" if new_num > 0 else "Nahi"
+        quantity = format_qty(new_num, is_liq)
+    else:
+        if raw_qty:
+            num = parse_qty_number(raw_qty)
+            if status == "Hai" and num <= 0:
+                num = 1.0 if is_liq else 100.0
+            elif status == "Nahi":
+                num = 0.0
+            quantity = format_qty(num, is_liq)
+        else:
+            if status == "Hai":
+                cur_num = parse_qty_number(row["quantity"])
+                num = cur_num if cur_num > 0 else (1.0 if is_liq else 100.0)
+                quantity = format_qty(num, is_liq)
+            else:
+                quantity = format_qty(0.0, is_liq)
+
     today = datetime.now().strftime("%Y-%m-%d")
     db.execute(
         "UPDATE entries SET status = ?, quantity = ?, entry_date = ? WHERE id = ? AND user_id = ?",
         (status, quantity, today, entry_id, session["user_id"]),
     )
     db.commit()
-    session["notice"] = f"Updated: {status} ({quantity or 'No qty'})"
+    session["notice"] = f"{row['title']}: {status} ({quantity})"
     return redirect(request.referrer or url_for("dashboard"))
 
 
@@ -618,12 +673,15 @@ def delete_entry(entry_id):
 def reset_all_entries():
     db = get_db()
     today = datetime.now().strftime("%Y-%m-%d")
-    db.execute(
-        "UPDATE entries SET status = 'Nahi', quantity = '0', entry_date = ? WHERE user_id = ?",
-        (today, session["user_id"]),
-    )
+    rows = db.execute("SELECT id, title, category FROM entries WHERE user_id = ?", (session["user_id"],)).fetchall()
+    for r in rows:
+        q = "0 L" if is_liquid_item(r["title"], r["category"]) else "0 gm"
+        db.execute(
+            "UPDATE entries SET status = 'Nahi', quantity = ?, entry_date = ? WHERE id = ?",
+            (q, today, r["id"]),
+        )
     db.commit()
-    session["notice"] = "Sab items ko 'Nahi ❌' (0) par reset kar diya gaya hai."
+    session["notice"] = "Sab items ko 'Nahi ❌' (0 gm / 0 L) par reset kar diya gaya hai."
     return redirect(url_for("dashboard"))
 
 @app.route("/logout")
