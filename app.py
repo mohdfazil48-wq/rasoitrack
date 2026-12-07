@@ -1,4 +1,4 @@
-﻿import os
+import os
 import sqlite3
 from datetime import datetime
 from functools import wraps
@@ -6,220 +6,212 @@ from flask import Flask, g, redirect, render_template_string, request, session, 
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY") or os.environ.get("RASOITRACK_SECRET") or "dev-secret-change-me"
-DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
-SQLITE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rasoitrack.db")
+app.secret_key = os.environ.get("SECRET_KEY", "rasoitrack-shia-kitchen-secret-2026")
+DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "rasoitrack.db"))
 
-CATEGORIES = ["Meal", "Breakfast", "Lunch", "Dinner", "Grocery", "Snacks", "Other"]
+CATEGORIES = [
+    "Oil & Ghee",
+    "Atta & Rice",
+    "Dal & Pulses",
+    "Sugar, Tea & Salt",
+    "Spices & Masale",
+    "Dry Fruits & Niyaz Specials",
+    "Dairy & Fresh",
+    "Other",
+]
 
-try:
-    import psycopg
-    from psycopg.rows import dict_row
-except ImportError:
-    psycopg = None
-    dict_row = None
-
-
-def is_postgres() -> bool:
-    return DATABASE_URL.startswith(("postgres://", "postgresql://")) and psycopg is not None
-
-
-class DBAdapter:
-    def __init__(self, conn, pg: bool):
-        self.conn = conn
-        self.pg = pg
-
-    def _sql(self, query: str) -> str:
-        return query.replace("?", "%s") if self.pg else query
-
-    def execute(self, query: str, params=()):
-        sql = self._sql(query)
-        if self.pg:
-            cur = self.conn.cursor(row_factory=dict_row)
-            cur.execute(sql, params)
-            return cur
-        return self.conn.execute(sql, params)
-
-    def commit(self):
-        self.conn.commit()
-
-    def close(self):
-        self.conn.close()
-
-
-def open_db_connection():
-    if is_postgres():
-        pg_url = DATABASE_URL
-        if pg_url.startswith("postgres://"):
-            pg_url = "postgresql://" + pg_url[len("postgres://"):]
-        conn = psycopg.connect(pg_url)
-        return DBAdapter(conn, True)
-
-    conn = sqlite3.connect(SQLITE_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return DBAdapter(conn, False)
+DEFAULT_SHIA_KITCHEN_ITEMS = [
+    # Oil & Ghee
+    ("Mustard Oil (Sarson ka Tel)", "Oil & Ghee", "Hai", "2 Litre"),
+    ("Refined / Sunflower Cooking Oil", "Oil & Ghee", "Hai", "2 Litre"),
+    ("Desi Ghee", "Oil & Ghee", "Hai", "1 Kg"),
+    ("Olive Oil", "Oil & Ghee", "Nahi", "0"),
+    # Atta & Rice
+    ("Wheat Flour (Chakki Atta)", "Atta & Rice", "Hai", "10 Kg"),
+    ("Basmati Rice (Biryani / Pulao)", "Atta & Rice", "Hai", "5 Kg"),
+    ("Daily Steam / Sella Rice", "Atta & Rice", "Hai", "5 Kg"),
+    ("Besan (Gram Flour)", "Atta & Rice", "Hai", "1 Kg"),
+    ("Sooji / Rava", "Atta & Rice", "Hai", "500 gm"),
+    ("Maida", "Atta & Rice", "Hai", "500 gm"),
+    ("Poha / Daliya", "Atta & Rice", "Nahi", "0"),
+    # Dal & Pulses
+    ("Arhar / Toor Dal", "Dal & Pulses", "Hai", "2 Kg"),
+    ("Chana Dal", "Dal & Pulses", "Hai", "1 Kg"),
+    ("Masoor Dal (Red/Black)", "Dal & Pulses", "Hai", "1 Kg"),
+    ("Moong Dal", "Dal & Pulses", "Hai", "1 Kg"),
+    ("Kabuli Chana (Safed Chana)", "Dal & Pulses", "Hai", "1 Kg"),
+    ("Kala Chana", "Dal & Pulses", "Hai", "1 Kg"),
+    ("Rajma", "Dal & Pulses", "Nahi", "0"),
+    # Sugar, Tea & Salt
+    ("Sugar (Cheeni)", "Sugar, Tea & Salt", "Hai", "5 Kg"),
+    ("Jaggery (Gur)", "Sugar, Tea & Salt", "Hai", "1 Kg"),
+    ("Iodized Salt (Namak)", "Sugar, Tea & Salt", "Hai", "1 Kg"),
+    ("Sendha / Kala Namak", "Sugar, Tea & Salt", "Hai", "250 gm"),
+    ("Tea Leaves (Chai Patti)", "Sugar, Tea & Salt", "Hai", "500 gm"),
+    ("Coffee", "Sugar, Tea & Salt", "Nahi", "0"),
+    # Spices & Masale
+    ("Haldi (Turmeric Powder)", "Spices & Masale", "Hai", "250 gm"),
+    ("Lal Mirch (Red Chilli Powder)", "Spices & Masale", "Hai", "250 gm"),
+    ("Dhaniya (Coriander Powder)", "Spices & Masale", "Hai", "250 gm"),
+    ("Garam Masala", "Spices & Masale", "Hai", "100 gm"),
+    ("Jeera (Cumin Seeds)", "Spices & Masale", "Hai", "250 gm"),
+    ("Kali Mirch (Black Pepper)", "Spices & Masale", "Hai", "100 gm"),
+    ("Chhoti Elaichi & Laung (Cardamom/Cloves)", "Spices & Masale", "Hai", "50 gm"),
+    ("Badi Elaichi & Dalchini (Cinnamon)", "Spices & Masale", "Hai", "50 gm"),
+    ("Ginger-Garlic Paste", "Spices & Masale", "Hai", "1 Pack"),
+    ("Biryani / Pulao Masala", "Spices & Masale", "Hai", "2 Packs"),
+    ("Nihari / Haleem / Korma Masala", "Spices & Masale", "Nahi", "0"),
+    # Dry Fruits & Niyaz Specials
+    ("Khajoor (Dates - Ajwa / Kimia)", "Dry Fruits & Niyaz Specials", "Hai", "1 Kg"),
+    ("Badam (Almonds)", "Dry Fruits & Niyaz Specials", "Hai", "500 gm"),
+    ("Kaju (Cashews)", "Dry Fruits & Niyaz Specials", "Hai", "250 gm"),
+    ("Kishmish (Raisins)", "Dry Fruits & Niyaz Specials", "Hai", "250 gm"),
+    ("Makhana (Fox Nuts)", "Dry Fruits & Niyaz Specials", "Hai", "250 gm"),
+    ("Seviyan (Vermicelli - Sheer Khurma/Zarda)", "Dry Fruits & Niyaz Specials", "Hai", "500 gm"),
+    ("Rooh Afza / Sharbat", "Dry Fruits & Niyaz Specials", "Hai", "1 Bottle"),
+    ("Kewra Water", "Dry Fruits & Niyaz Specials", "Hai", "1 Bottle"),
+    ("Gulab Jal (Rose Water)", "Dry Fruits & Niyaz Specials", "Hai", "1 Bottle"),
+    ("Zafran (Saffron)", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
+    ("Sabudana", "Dry Fruits & Niyaz Specials", "Nahi", "0"),
+    # Dairy & Fresh
+    ("Milk / Dahi", "Dairy & Fresh", "Hai", "2 Litre"),
+    ("Onions (Pyaz) & Potatoes (Aloo)", "Dairy & Fresh", "Hai", "5 Kg"),
+    ("Tomatoes, Ginger & Green Chillies", "Dairy & Fresh", "Hai", "1 Kg"),
+]
 
 
 def get_db():
     if "db" not in g:
-        g.db = open_db_connection()
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
     return g.db
 
 
 @app.teardown_appcontext
-def close_db(error=None):
+def close_db(exc):
     db = g.pop("db", None)
     if db is not None:
         db.close()
 
 
-def ensure_entry_columns(db):
-    if db.pg:
-        db.execute("ALTER TABLE entries ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'Meal'")
-        db.execute("ALTER TABLE entries ADD COLUMN IF NOT EXISTS quantity TEXT DEFAULT ''")
-    else:
-        cols = [r["name"] for r in db.execute("PRAGMA table_info(entries)").fetchall()]
-        if "category" not in cols:
-            db.execute("ALTER TABLE entries ADD COLUMN category TEXT DEFAULT 'Meal'")
-        if "quantity" not in cols:
-            db.execute("ALTER TABLE entries ADD COLUMN quantity TEXT DEFAULT ''")
-
-
 def init_db():
-    db = open_db_connection()
-    if db.pg:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id SERIAL PRIMARY KEY,
-                username TEXT NOT NULL UNIQUE,
-                pin_hash TEXT NOT NULL,
-                recovery_code TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS entries (
-                id SERIAL PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                title TEXT NOT NULL,
-                category TEXT DEFAULT 'Meal',
-                quantity TEXT DEFAULT '',
-                notes TEXT DEFAULT '',
-                entry_date TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
-    else:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL UNIQUE,
-                pin_hash TEXT NOT NULL,
-                recovery_code TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS entries (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                title TEXT NOT NULL,
-                category TEXT DEFAULT 'Meal',
-                quantity TEXT DEFAULT '',
-                notes TEXT DEFAULT '',
-                entry_date TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-            )
-        """)
-    ensure_entry_columns(db)
+    db = sqlite3.connect(DB_PATH)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            pin_hash TEXT NOT NULL,
+            recovery_code TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            category TEXT DEFAULT 'Oil & Ghee',
+            status TEXT DEFAULT 'Hai',
+            quantity TEXT DEFAULT '',
+            notes TEXT DEFAULT '',
+            entry_date TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+        )
+    """)
+    cols = [r[1] for r in db.execute("PRAGMA table_info(entries)").fetchall()]
+    if "status" not in cols:
+        db.execute("ALTER TABLE entries ADD COLUMN status TEXT DEFAULT 'Hai'")
     db.commit()
     db.close()
 
 
-def login_required(view):
-    @wraps(view)
-    def wrapped_view(**kwargs):
+def seed_default_items(user_id):
+    db = get_db()
+    existing = {
+        r["title"].strip().lower()
+        for r in db.execute("SELECT title FROM entries WHERE user_id = ?", (user_id,)).fetchall()
+    }
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    today = datetime.now().strftime("%Y-%m-%d")
+    added = 0
+    for title, cat, status, qty in DEFAULT_SHIA_KITCHEN_ITEMS:
+        if title.lower() not in existing:
+            db.execute(
+                "INSERT INTO entries (user_id, title, category, status, quantity, notes, entry_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (user_id, title, cat, status, qty, "", today, now),
+            )
+            added += 1
+    db.commit()
+    return added
+
+
+def is_valid_pin(pin):
+    return pin.isdigit() and 4 <= len(pin) <= 6
+
+
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
         if "user_id" not in session:
             return redirect(url_for("login"))
-        return view(**kwargs)
-    return wrapped_view
-
-
-def is_valid_pin(pin: str) -> bool:
-    return pin.isdigit() and 4 <= len(pin) <= 6
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 BASE_STYLE = """
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RasoiTrack</title>
+  <title>RasoiTrack — Muslim / Shia Kitchen Inventory</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: 'Segoe UI', Arial, sans-serif;
-      background: #0f172a; color: #e2e8f0;
-      min-height: 100vh; padding: 24px;
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; padding-bottom: 40px; }
+    .container { max-width: 820px; margin: 0 auto; padding: 14px; }
+    .nav { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #1e293b; margin-bottom: 14px; flex-wrap: wrap; gap: 8px; }
+    .brand { font-size: 20px; font-weight: 800; color: #34d399; }
+    .sub-brand { font-size: 12px; color: #94a3b8; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .stat { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 10px; text-align: center; }
+    .stat-num { font-size: 22px; font-weight: 800; }
+    .stat-lbl { font-size: 12px; color: #94a3b8; font-weight: 600; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    label { display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 4px; font-weight: 700; }
+    input, select {
+      width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid #475569;
+      background: #0f172a; color: #f8fafc; font-size: 14px;
     }
-    .container { max-width: 900px; margin: 0 auto; }
-    .card {
-      background: #1e293b; border: 1px solid #334155;
-      border-radius: 12px; padding: 20px; margin-bottom: 18px;
-    }
-    .nav {
-      display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 18px; flex-wrap: wrap; gap: 10px;
-    }
-    .brand { font-size: 22px; font-weight: 800; color: #38bdf8; }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 18px; }
-    .stat { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; }
-    .stat-num { font-size: 22px; font-weight: 800; color: #38bdf8; }
-    .stat-lbl { font-size: 12px; color: #94a3b8; margin-top: 2px; }
-    input, select, textarea {
-      width: 100%; background: #0f172a; color: #f8fafc;
-      border: 1px solid #475569; border-radius: 8px; padding: 10px 12px; font-size: 14px;
-    }
-    input:focus, select:focus, textarea:focus { outline: none; border-color: #38bdf8; }
+    input:focus, select:focus { outline: none; border-color: #34d399; }
     button, .btn {
-      background: #0284c7; color: #fff; border: none; border-radius: 8px;
-      padding: 10px 16px; font-size: 14px; font-weight: 700; cursor: pointer;
-      text-decoration: none; display: inline-block;
+      padding: 10px 14px; border: none; border-radius: 9px; font-weight: 700; font-size: 13px;
+      cursor: pointer; background: #10b981; color: #064e3b; text-decoration: none; display: inline-block;
     }
-    button:hover, .btn:hover { background: #0369a1; }
-    .btn-sm { padding: 6px 12px; font-size: 12px; }
-    .btn-secondary { background: #334155; }
-    .btn-secondary:hover { background: #475569; }
-    .btn-danger { background: #b91c1c; }
-    .btn-danger:hover { background: #991b1b; }
-    .msg {
-      padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-weight: 600;
-      background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #bae6fd;
-    }
-    .err {
-      padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-weight: 600;
-      background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #fecaca;
-    }
-    .entry {
-      background: #0f172a; border: 1px solid #334155; border-radius: 10px;
-      padding: 14px; margin-bottom: 10px;
-      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;
-    }
-    .meta { font-size: 12px; color: #94a3b8; margin-bottom: 4px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .badge {
-      background: #1e293b; border: 1px solid #475569; color: #7dd3fc;
-      padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
-    }
-    .tabs { display: flex; gap: 12px; margin-bottom: 16px; }
+    .btn-secondary { background: #334155; color: #f8fafc; }
+    .btn-danger { background: #ef4444; color: #fff; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+    .btn-hai { background: #059669; color: #fff; }
+    .btn-nahi { background: #dc2626; color: #fff; }
+    .btn-muted { background: #0f172a; color: #94a3b8; border: 1px solid #475569; }
+    .err { background: #7f1d1d; color: #fecaca; padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
+    .msg { background: #064e3b; color: #a7f3d0; padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
+    .tabs { display: flex; gap: 14px; margin-bottom: 16px; }
     .tabs a { color: #94a3b8; text-decoration: none; font-weight: 700; }
-    .tabs a.active { color: #38bdf8; }
-    label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 5px; font-weight: 600; }
+    .tabs a.active { color: #34d399; }
     .field { margin-bottom: 12px; }
-    .actions { display: flex; gap: 8px; align-items: center; }
+    .item-card {
+      background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 12px;
+      margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .item-card.out { border-left: 4px solid #ef4444; }
+    .item-card.in { border-left: 4px solid #10b981; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; }
+    .badge-hai { background: #064e3b; color: #6ee7b7; }
+    .badge-nahi { background: #7f1d1d; color: #fca5a5; }
+    .inline-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .qty-input { width: 110px !important; padding: 6px 8px !important; font-size: 13px !important; }
   </style>
 </head>
 <body>
@@ -232,7 +224,10 @@ BASE_STYLE = """
 
 AUTH_TPL = BASE_STYLE.replace("{% block content %}{% endblock %}", """
 <div class="nav">
-  <div class="brand">RasoiTrack</div>
+  <div>
+    <div class="brand">🕌 RasoiTrack Kitchen</div>
+    <div class="sub-brand">Muslim / Shia Household Rashan & Niyaz Inventory</div>
+  </div>
 </div>
 <div class="card">
   <div class="tabs">
@@ -248,7 +243,7 @@ AUTH_TPL = BASE_STYLE.replace("{% block content %}{% endblock %}", """
   <form method="post">
     <div class="field">
       <label>Username</label>
-      <input type="text" name="username" required autocomplete="username" placeholder="e.g. ali or fatima" />
+      <input type="text" name="username" required autocomplete="username" placeholder="e.g. fazil" />
     </div>
     <div class="field">
       <label>4–6 Digit PIN</label>
@@ -261,42 +256,38 @@ AUTH_TPL = BASE_STYLE.replace("{% block content %}{% endblock %}", """
   <form method="post">
     <div class="field">
       <label>Choose Username</label>
-      <input type="text" name="username" required placeholder="Unique username" />
+      <input type="text" name="username" required placeholder="e.g. fazil" />
     </div>
     <div class="field">
-      <label>Set 4–6 Digit PIN</label>
-      <input type="password" name="pin" inputmode="numeric" maxlength="6" required placeholder="4 to 6 digits" />
+      <label>Create 4–6 Digit PIN</label>
+      <input type="password" name="pin" inputmode="numeric" maxlength="6" required placeholder="e.g. 1234" />
     </div>
     <div class="field">
       <label>Confirm PIN</label>
       <input type="password" name="pin_confirm" inputmode="numeric" maxlength="6" required placeholder="Re-enter PIN" />
     </div>
     <div class="field">
-      <label>Recovery Code (for PIN reset)</label>
-      <input type="text" name="recovery_code" required placeholder="e.g. favourite dish or secret word" />
+      <label>Recovery Word (PIN bhoolne par kaam aayega)</label>
+      <input type="text" name="recovery_code" required placeholder="e.g. karbala or lucknow" />
     </div>
-    <button type="submit">Create User & PIN</button>
+    <button type="submit">Create Account + Load Kitchen Items</button>
   </form>
 
   {% elif mode == 'reset' %}
   <form method="post">
     <div class="field">
       <label>Username</label>
-      <input type="text" name="username" required placeholder="Existing username" />
+      <input type="text" name="username" required />
     </div>
     <div class="field">
-      <label>Recovery Code</label>
-      <input type="text" name="recovery_code" required placeholder="Your saved recovery code" />
+      <label>Recovery Word</label>
+      <input type="text" name="recovery_code" required />
     </div>
     <div class="field">
       <label>New 4–6 Digit PIN</label>
-      <input type="password" name="new_pin" inputmode="numeric" maxlength="6" required placeholder="New PIN" />
+      <input type="password" name="new_pin" inputmode="numeric" maxlength="6" required />
     </div>
-    <div class="field">
-      <label>Confirm New PIN</label>
-      <input type="password" name="new_pin_confirm" inputmode="numeric" maxlength="6" required placeholder="Re-enter new PIN" />
-    </div>
-    <button type="submit">Update PIN (Keep Entries)</button>
+    <button type="submit">Reset PIN</button>
   </form>
   {% endif %}
 </div>
@@ -304,77 +295,75 @@ AUTH_TPL = BASE_STYLE.replace("{% block content %}{% endblock %}", """
 
 DASH_TPL = BASE_STYLE.replace("{% block content %}{% endblock %}", """
 <div class="nav">
-  <div class="brand">RasoiTrack — {{ username }}</div>
-  <div class="row" style="margin-bottom:0;">
-    <a class="btn btn-secondary" href="{{ url_for('reset_pin') }}">Change / Reset PIN</a>
-    <a class="btn btn-secondary" href="{{ url_for('logout') }}">Logout</a>
+  <div>
+    <div class="brand">🕌 RasoiTrack — {{ username }}</div>
+    <div class="sub-brand">Muslim / Shia Kitchen Samaan (Hai / Nahi & Quantity)</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <form method="post" action="{{ url_for('load_defaults') }}" style="margin:0;">
+      <button type="submit" class="btn-secondary btn-sm">📥 Load Default Items</button>
+    </form>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('logout') }}">Logout</a>
   </div>
 </div>
 
-{% if notice %}<div class="msg">{{ notice }}</div>{% endif %}
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
+{% if notice %}<div class="msg">{{ notice }}</div>{% endif %}
 
 <div class="stats">
-  <div class="stat">
-    <div class="stat-num">{{ total_count }}</div>
-    <div class="stat-lbl">Total Entries</div>
-  </div>
-  <div class="stat">
-    <div class="stat-num">{{ today_count }}</div>
-    <div class="stat-lbl">Today ({{ today }})</div>
-  </div>
-  <div class="stat">
-    <div class="stat-num">{{ entries|length }}</div>
-    <div class="stat-lbl">Showing Now</div>
-  </div>
+  <div class="stat"><div class="stat-num" style="color:#38bdf8;">{{ total_count }}</div><div class="stat-lbl">Total Items</div></div>
+  <div class="stat"><div class="stat-num" style="color:#34d399;">{{ hai_count }}</div><div class="stat-lbl">Hai ✅ (In Stock)</div></div>
+  <div class="stat"><div class="stat-num" style="color:#f87171;">{{ nahi_count }}</div><div class="stat-lbl">Nahi ❌ (Khatam)</div></div>
 </div>
 
+<!-- ADD NEW CUSTOM ITEM -->
 <div class="card">
-  <h3 style="margin-bottom:12px;">{{ 'Edit Entry' if editing else 'Add Your Entry' }}</h3>
-  <form method="post" action="{{ url_for('update_entry', entry_id=editing.id) if editing else url_for('add_entry') }}">
+  <h3 style="margin:0 0 10px 0; font-size:15px;">➕ Naya Samaan Add Karein</h3>
+  <form method="post" action="{{ url_for('add_entry') }}">
     <div class="row">
-      <div style="flex:2; min-width:200px;">
-        <label>Item / Dish / Entry Title</label>
-        <input type="text" name="title" value="{{ editing.title if editing else '' }}" required placeholder="What did you prepare or log?" />
+      <div style="flex:2; min-width:170px;">
+        <label>Item Name *</label>
+        <input type="text" name="title" required placeholder="e.g. Khoya, Paneer, Matar..." />
       </div>
-      <div style="flex:1; min-width:140px;">
+      <div style="flex:1.4; min-width:150px;">
         <label>Category</label>
         <select name="category">
-          {% set cur_cat = editing.category if editing and editing.category else 'Meal' %}
           {% for c in categories %}
-            <option value="{{ c }}" {{ 'selected' if c == cur_cat else '' }}>{{ c }}</option>
+            <option value="{{ c }}">{{ c }}</option>
           {% endfor %}
         </select>
       </div>
-    </div>
-    <div class="row">
-      <div style="flex:1; min-width:150px;">
-        <label>Quantity (optional)</label>
-        <input type="text" name="quantity" value="{{ editing.quantity if editing and editing.quantity else '' }}" placeholder="e.g. 2 bowls, 1 kg, 4 rotis" />
+      <div style="flex:1; min-width:110px;">
+        <label>Status</label>
+        <select name="status">
+          <option value="Hai">Hai ✅</option>
+          <option value="Nahi">Nahi ❌</option>
+        </select>
       </div>
-      <div style="flex:1; min-width:150px;">
-        <label>Date</label>
-        <input type="date" name="entry_date" value="{{ editing.entry_date if editing else today }}" required />
+      <div style="flex:1.2; min-width:120px;">
+        <label>Quantity</label>
+        <input type="text" name="quantity" placeholder="e.g. 2 Kg / 1 Ltr" />
       </div>
     </div>
-    <div class="field">
-      <label>Notes (optional)</label>
-      <textarea name="notes" rows="2" placeholder="Ingredients, recipe notes, or remarks...">{{ editing.notes if editing and editing.notes else '' }}</textarea>
-    </div>
-    <div class="actions">
-      <button type="submit">{{ 'Save Changes' if editing else 'Save Entry' }}</button>
-      {% if editing %}
-        <a class="btn btn-secondary" href="{{ url_for('dashboard') }}">Cancel</a>
-      {% endif %}
+    <div style="margin-top:10px;">
+      <button type="submit">Add Item</button>
     </div>
   </form>
 </div>
 
+<!-- FILTER -->
 <div class="card">
-  <h3 style="margin-bottom:12px;">Filter Your Entries</h3>
   <form method="get" action="{{ url_for('dashboard') }}">
     <div class="row">
-      <div style="flex:1; min-width:140px;">
+      <div style="flex:1.2; min-width:130px;">
+        <label>Status Filter</label>
+        <select name="status">
+          <option value="">All (Hai + Nahi)</option>
+          <option value="Hai" {{ 'selected' if filter_status == 'Hai' else '' }}>Hai ✅ (Available)</option>
+          <option value="Nahi" {{ 'selected' if filter_status == 'Nahi' else '' }}>Nahi ❌ (Shopping List)</option>
+        </select>
+      </div>
+      <div style="flex:1.4; min-width:150px;">
         <label>Category</label>
         <select name="category">
           <option value="">All Categories</option>
@@ -383,56 +372,60 @@ DASH_TPL = BASE_STYLE.replace("{% block content %}{% endblock %}", """
           {% endfor %}
         </select>
       </div>
-      <div style="flex:1; min-width:150px;">
-        <label>Date</label>
-        <input type="date" name="date" value="{{ filter_date }}" />
-      </div>
-      <div style="flex:2; min-width:180px;">
-        <label>Search</label>
-        <input type="text" name="q" value="{{ filter_q }}" placeholder="Title, quantity, or notes..." />
+      <div style="flex:2; min-width:170px;">
+        <label>Search Samaan</label>
+        <input type="text" name="q" value="{{ filter_q }}" placeholder="Oil, Sugar, Khajoor, Dal..." />
       </div>
     </div>
-    <div class="actions">
-      <button type="submit" class="btn-sm">Apply Filter</button>
+    <div style="margin-top:10px; display:flex; gap:8px;">
+      <button type="submit" class="btn-sm">Filter</button>
       <a class="btn btn-secondary btn-sm" href="{{ url_for('dashboard') }}">Reset</a>
+      <a class="btn btn-danger btn-sm" href="{{ url_for('dashboard', status='Nahi') }}">🛒 Sirf Nahi ❌ (Bazar List)</a>
     </div>
   </form>
 </div>
 
+<!-- ITEMS LIST WITH INLINE HAI / NAHI & QUANTITY UPDATE -->
 <div class="card">
-  <h3 style="margin-bottom:12px;">Your Entries ({{ entries|length }})</h3>
-  {% if entries %}
-    {% for e in entries %}
-    <div class="entry">
-      <div>
-        <div class="meta">
-          <span>{{ e.entry_date }}</span>
-          <span class="badge">{{ e.category or 'Meal' }}</span>
-          {% if e.quantity %}<span class="badge">Qty: {{ e.quantity }}</span>{% endif %}
-        </div>
-        <div style="font-size:16px; font-weight:700; margin-bottom:4px;">{{ e.title }}</div>
-        {% if e.notes %}<div style="color:#cbd5e1; font-size:14px;">{{ e.notes }}</div>{% endif %}
+  <h3 style="margin:0 0 12px 0; font-size:16px;">Kitchen Samaan List ({{ entries|length }})</h3>
+  {% for e in entries %}
+  <div class="item-card {{ 'out' if e.status == 'Nahi' else 'in' }}">
+    <div style="flex:1; min-width:210px;">
+      <div style="margin-bottom:4px;">
+        <span class="badge">{{ e.category }}</span>
+        {% if e.status == 'Nahi' %}
+          <span class="badge badge-nahi">Nahi ❌</span>
+        {% else %}
+          <span class="badge badge-hai">Hai ✅</span>
+        {% endif %}
       </div>
-      <div class="actions">
-        <a class="btn btn-secondary btn-sm" href="{{ url_for('edit_entry_form', entry_id=e.id) }}">Edit</a>
-        <form method="post" action="{{ url_for('delete_entry', entry_id=e.id) }}">
-          <button type="submit" class="btn-danger btn-sm">Delete</button>
-        </form>
+      <div style="font-size:15px; font-weight:700;">{{ e.title }}</div>
+      <div style="font-size:12px; color:#94a3b8; margin-top:2px;">
+        Current Qty: <b style="color:#e2e8f0;">{{ e.quantity or 'Not set' }}</b> • Updated: {{ e.entry_date }}
       </div>
     </div>
-    {% endfor %}
+
+    <div class="inline-form">
+      <form method="post" action="{{ url_for('quick_update', entry_id=e.id) }}" class="inline-form">
+        <input type="text" name="quantity" value="{{ e.quantity or '' }}" placeholder="Qty (e.g. 2 Kg)" class="qty-input" />
+        <button type="submit" name="status" value="Hai" class="btn-sm {{ 'btn-hai' if e.status == 'Hai' else 'btn-muted' }}">Hai ✅</button>
+        <button type="submit" name="status" value="Nahi" class="btn-sm {{ 'btn-nahi' if e.status == 'Nahi' else 'btn-muted' }}">Nahi ❌</button>
+      </form>
+      <form method="post" action="{{ url_for('delete_entry', entry_id=e.id) }}" onsubmit="return confirm('Delete item?');">
+        <button type="submit" class="btn-secondary btn-sm">🗑️</button>
+      </form>
+    </div>
+  </div>
   {% else %}
-    <p style="color:#94a3b8;">Koi matching entry nahi mili. Filter clear karein ya nayi entry add karein.</p>
-  {% endif %}
+  <p style="color:#94a3b8;">Koi item nahi mila. Upar <b>📥 Load Default Items</b> dabayein.</p>
+  {% endfor %}
 </div>
 """)
 
 
 @app.route("/")
 def index():
-    if "user_id" in session:
-        return redirect(url_for("dashboard"))
-    return redirect(url_for("login"))
+    return redirect(url_for("dashboard") if "user_id" in session else url_for("login"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -459,30 +452,34 @@ def register():
         username = request.form.get("username", "").strip().lower()
         pin = request.form.get("pin", "").strip()
         pin_confirm = request.form.get("pin_confirm", "").strip()
-        recovery_code = request.form.get("recovery_code", "").strip()
+        recovery_code = request.form.get("recovery_code", "").strip().lower()
 
         if len(username) < 2:
             error = "Username kam se kam 2 characters ka hona chahiye."
         elif not is_valid_pin(pin):
-            error = "PIN 4 se 6 digits ka hona chahiye."
+            error = "PIN 4 se 6 digits ka number hona chahiye."
         elif pin != pin_confirm:
-            error = "Dono PIN match nahi kar rahe hain."
+            error = "Dono PIN match nahi kar rahe."
         elif not recovery_code:
-            error = "Recovery code zaroori hai taaki PIN bhoolne par reset ho sake."
+            error = "Recovery word zaroori hai."
         else:
             db = get_db()
-            existing = db.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
-            if existing:
-                error = "Yeh username pehle se maujood hai."
+            if db.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone():
+                error = "Yeh username pehle se bana hua hai."
             else:
                 now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                db.execute(
+                cur = db.execute(
                     "INSERT INTO users (username, pin_hash, recovery_code, created_at) VALUES (?, ?, ?, ?)",
-                    (username, generate_password_hash(pin), generate_password_hash(recovery_code.lower()), now),
+                    (username, generate_password_hash(pin), recovery_code, now),
                 )
                 db.commit()
-                session["notice"] = f"Account '{username}' ban gaya. Ab PIN se login karein."
-                return redirect(url_for("login"))
+                user_id = cur.lastrowid
+                seed_default_items(user_id)
+                session.clear()
+                session["user_id"] = user_id
+                session["username"] = username
+                session["notice"] = "Account ban gaya aur Muslim/Shia Kitchen ke 49 zaroori items load ho gaye!"
+                return redirect(url_for("dashboard"))
     return render_template_string(AUTH_TPL, mode="register", error=error, notice=None)
 
 
@@ -493,125 +490,76 @@ def reset_pin():
         username = request.form.get("username", "").strip().lower()
         recovery_code = request.form.get("recovery_code", "").strip().lower()
         new_pin = request.form.get("new_pin", "").strip()
-        new_pin_confirm = request.form.get("new_pin_confirm", "").strip()
-
         db = get_db()
         user = db.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
-        if not user or not check_password_hash(user["recovery_code"], recovery_code):
-            error = "Username ya recovery code galat hai."
+        if not user or user["recovery_code"].strip().lower() != recovery_code:
+            error = "Username ya Recovery Word galat hai."
         elif not is_valid_pin(new_pin):
-            error = "Naya PIN 4 se 6 digits ka hona chahiye."
-        elif new_pin != new_pin_confirm:
-            error = "Dono naye PIN match nahi kar rahe hain."
+            error = "New PIN 4 se 6 digits ka hona chahiye."
         else:
             db.execute("UPDATE users SET pin_hash = ? WHERE id = ?", (generate_password_hash(new_pin), user["id"]))
             db.commit()
-            session.clear()
-            session["notice"] = f"'{username}' ka PIN update ho gaya. Purani entries safe hain."
+            session["notice"] = "PIN reset ho gaya! Ab login karein."
             return redirect(url_for("login"))
     return render_template_string(AUTH_TPL, mode="reset", error=error, notice=None)
-
-
-def render_dashboard(editing=None):
-    db = get_db()
-    uid = session["user_id"]
-    today = datetime.now().strftime("%Y-%m-%d")
-
-    total_row = db.execute("SELECT COUNT(*) AS cnt FROM entries WHERE user_id = ?", (uid,)).fetchone()
-    today_row = db.execute("SELECT COUNT(*) AS cnt FROM entries WHERE user_id = ? AND entry_date = ?", (uid, today)).fetchone()
-    total_count = total_row["cnt"] if total_row else 0
-    today_count = today_row["cnt"] if today_row else 0
-
-    filter_category = request.args.get("category", "").strip()
-    filter_date = request.args.get("date", "").strip()
-    filter_q = request.args.get("q", "").strip()
-
-    query = "SELECT id, title, category, quantity, notes, entry_date, created_at FROM entries WHERE user_id = ?"
-    params = [uid]
-
-    if filter_category in CATEGORIES:
-        query += " AND category = ?"
-        params.append(filter_category)
-    else:
-        filter_category = ""
-
-    if filter_date:
-        query += " AND entry_date = ?"
-        params.append(filter_date)
-
-    if filter_q:
-        like = f"%{filter_q}%"
-        query += " AND (title LIKE ? OR quantity LIKE ? OR notes LIKE ?)"
-        params.extend([like, like, like])
-
-    query += " ORDER BY entry_date DESC, id DESC"
-    entries = db.execute(query, params).fetchall()
-
-    notice = session.pop("notice", None)
-    error = session.pop("error", None)
-    return render_template_string(
-        DASH_TPL,
-        username=session["username"],
-        entries=entries,
-        editing=editing,
-        categories=CATEGORIES,
-        today=today,
-        total_count=total_count,
-        today_count=today_count,
-        filter_category=filter_category,
-        filter_date=filter_date,
-        filter_q=filter_q,
-        notice=notice,
-        error=error,
-    )
 
 
 @app.route("/dashboard")
 @login_required
 def dashboard():
-    return render_dashboard()
-
-
-@app.route("/entries/<int:entry_id>/edit")
-@login_required
-def edit_entry_form(entry_id):
     db = get_db()
-    entry = db.execute(
-        "SELECT id, title, category, quantity, notes, entry_date FROM entries WHERE id = ? AND user_id = ?",
-        (entry_id, session["user_id"]),
-    ).fetchone()
-    if not entry:
-        session["error"] = "Entry nahi mili ya aapki nahi hai."
-        return redirect(url_for("dashboard"))
-    return render_dashboard(editing=entry)
+    uid = session["user_id"]
 
+    # Auto-seed if user has 0 items
+    cnt = db.execute("SELECT COUNT(*) AS c FROM entries WHERE user_id = ?", (uid,)).fetchone()["c"]
+    if cnt == 0:
+        seed_default_items(uid)
 
-@app.route("/entries/<int:entry_id>/update", methods=["POST"])
-@login_required
-def update_entry(entry_id):
-    title = request.form.get("title", "").strip()
-    category = request.form.get("category", "Meal").strip() or "Meal"
-    quantity = request.form.get("quantity", "").strip()
-    notes = request.form.get("notes", "").strip()
-    entry_date = request.form.get("entry_date", "").strip() or datetime.now().strftime("%Y-%m-%d")
+    filter_status = request.args.get("status", "").strip()
+    filter_category = request.args.get("category", "").strip()
+    filter_q = request.args.get("q", "").strip()
 
-    if category not in CATEGORIES:
-        category = "Other"
+    query = "SELECT * FROM entries WHERE user_id = ?"
+    params = [uid]
+    if filter_status:
+        query += " AND status = ?"
+        params.append(filter_status)
+    if filter_category:
+        query += " AND category = ?"
+        params.append(filter_category)
+    if filter_q:
+        query += " AND (LOWER(title) LIKE ? OR LOWER(quantity) LIKE ? OR LOWER(category) LIKE ?)"
+        like_q = f"%{filter_q.lower()}%"
+        params.extend([like_q, like_q, like_q])
+    query += " ORDER BY CASE WHEN status = 'Nahi' THEN 0 ELSE 1 END, category ASC, title ASC"
 
-    if not title:
-        session["error"] = "Entry title khali nahi ho sakta."
-        return redirect(url_for("edit_entry_form", entry_id=entry_id))
+    entries = db.execute(query, params).fetchall()
+    all_rows = db.execute("SELECT status FROM entries WHERE user_id = ?", (uid,)).fetchall()
+    total_count = len(all_rows)
+    hai_count = sum(1 for r in all_rows if r["status"] != "Nahi")
+    nahi_count = sum(1 for r in all_rows if r["status"] == "Nahi")
 
-    db = get_db()
-    cur = db.execute(
-        "UPDATE entries SET title = ?, category = ?, quantity = ?, notes = ?, entry_date = ? WHERE id = ? AND user_id = ?",
-        (title, category, quantity, notes, entry_date, entry_id, session["user_id"]),
+    return render_template_string(
+        DASH_TPL,
+        username=session.get("username", "User"),
+        categories=CATEGORIES,
+        entries=entries,
+        total_count=total_count,
+        hai_count=hai_count,
+        nahi_count=nahi_count,
+        filter_status=filter_status,
+        filter_category=filter_category,
+        filter_q=filter_q,
+        error=session.pop("error", None),
+        notice=session.pop("notice", None),
     )
-    db.commit()
-    if getattr(cur, "rowcount", 0) == 0:
-        session["error"] = "Entry update nahi ho saki."
-    else:
-        session["notice"] = "Entry update ho gayi."
+
+
+@app.route("/load-defaults", methods=["POST"])
+@login_required
+def load_defaults():
+    added = seed_default_items(session["user_id"])
+    session["notice"] = f"{added} naye standard Muslim/Shia kitchen items add ho gaye."
     return redirect(url_for("dashboard"))
 
 
@@ -619,26 +567,40 @@ def update_entry(entry_id):
 @login_required
 def add_entry():
     title = request.form.get("title", "").strip()
-    category = request.form.get("category", "Meal").strip() or "Meal"
+    category = request.form.get("category", "Oil & Ghee").strip()
+    status = request.form.get("status", "Hai").strip()
     quantity = request.form.get("quantity", "").strip()
-    notes = request.form.get("notes", "").strip()
-    entry_date = request.form.get("entry_date", "").strip() or datetime.now().strftime("%Y-%m-%d")
-
-    if category not in CATEGORIES:
-        category = "Other"
-
     if not title:
-        session["error"] = "Entry title khali nahi ho sakta."
+        session["error"] = "Item name khali nahi ho sakta."
     else:
         db = get_db()
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        today = datetime.now().strftime("%Y-%m-%d")
         db.execute(
-            "INSERT INTO entries (user_id, title, category, quantity, notes, entry_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (session["user_id"], title, category, quantity, notes, entry_date, now),
+            "INSERT INTO entries (user_id, title, category, status, quantity, notes, entry_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (session["user_id"], title, category, status, quantity, "", today, now),
         )
         db.commit()
-        session["notice"] = "Entry save ho gayi."
+        session["notice"] = f"'{title}' ({status}) add ho gaya."
     return redirect(url_for("dashboard"))
+
+
+@app.route("/entries/<int:entry_id>/quick", methods=["POST"])
+@login_required
+def quick_update(entry_id):
+    status = request.form.get("status", "Hai").strip()
+    quantity = request.form.get("quantity", "").strip()
+    if status == "Nahi" and not quantity:
+        quantity = "0"
+    db = get_db()
+    today = datetime.now().strftime("%Y-%m-%d")
+    db.execute(
+        "UPDATE entries SET status = ?, quantity = ?, entry_date = ? WHERE id = ? AND user_id = ?",
+        (status, quantity, today, entry_id, session["user_id"]),
+    )
+    db.commit()
+    session["notice"] = f"Updated: {status} ({quantity or 'No qty'})"
+    return redirect(request.referrer or url_for("dashboard"))
 
 
 @app.route("/entries/<int:entry_id>/delete", methods=["POST"])
@@ -647,7 +609,7 @@ def delete_entry(entry_id):
     db = get_db()
     db.execute("DELETE FROM entries WHERE id = ? AND user_id = ?", (entry_id, session["user_id"]))
     db.commit()
-    session["notice"] = "Entry delete ho gayi."
+    session["notice"] = "Item delete ho gaya."
     return redirect(url_for("dashboard"))
 
 
