@@ -96,9 +96,7 @@ def close_db(exc):
         db.close()
 
 
-def init_db()
-    with app.app_context():
-        restore_from_github():
+def init_db():
     db = sqlite3.connect(DB_PATH)
     db.execute("""
         CREATE TABLE IF NOT EXISTS users (
