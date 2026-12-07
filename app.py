@@ -1,3 +1,4 @@
+import json, base64, urllib.request, urllib.error
 import re
 import os
 import sqlite3
@@ -95,7 +96,9 @@ def close_db(exc):
         db.close()
 
 
-def init_db():
+def init_db()
+    with app.app_context():
+        restore_from_github():
     db = sqlite3.connect(DB_PATH)
     db.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -124,6 +127,7 @@ def init_db():
     if "status" not in cols:
         db.execute("ALTER TABLE entries ADD COLUMN status TEXT DEFAULT 'Hai'")
     db.commit()
+    sync_to_github()
     db.close()
 
 
@@ -144,6 +148,7 @@ def seed_default_items(user_id):
             )
             added += 1
     db.commit()
+    sync_to_github()
     return added
 
 
@@ -474,6 +479,7 @@ def register():
                     (username, generate_password_hash(pin), recovery_code, now),
                 )
                 db.commit()
+                sync_to_github()
                 user_id = cur.lastrowid
                 seed_default_items(user_id)
                 session.clear()
@@ -500,6 +506,7 @@ def reset_pin():
         else:
             db.execute("UPDATE users SET pin_hash = ? WHERE id = ?", (generate_password_hash(new_pin), user["id"]))
             db.commit()
+            sync_to_github()
             session["notice"] = "PIN reset ho gaya! Ab login karein."
             return redirect(url_for("login"))
     return render_template_string(AUTH_TPL, mode="reset", error=error, notice=None)
@@ -531,6 +538,7 @@ def sync_user_units(user_id):
             changed = True
     if changed:
         db.commit()
+        sync_to_github()
 
 def dashboard():
     sync_user_units(session["user_id"])
@@ -608,6 +616,7 @@ def add_entry():
             (session["user_id"], title, category, status, quantity, "", today, now),
         )
         db.commit()
+        sync_to_github()
         session["notice"] = f"'{title}' ({status}) add ho gaya."
     return redirect(url_for("dashboard"))
 
@@ -680,6 +689,7 @@ def quick_update(entry_id):
         (status, quantity, today, entry_id, session["user_id"]),
     )
     db.commit()
+    sync_to_github()
     session["notice"] = f"{row['title']}: {status} ({quantity})"
     return redirect(request.referrer or url_for("dashboard"))
 
@@ -690,6 +700,7 @@ def delete_entry(entry_id):
     db = get_db()
     db.execute("DELETE FROM entries WHERE id = ? AND user_id = ?", (entry_id, session["user_id"]))
     db.commit()
+    sync_to_github()
     session["notice"] = "Item delete ho gaya."
     return redirect(url_for("dashboard"))
 
@@ -707,6 +718,7 @@ def reset_all_entries():
             (q, today, r["id"]),
         )
     db.commit()
+    sync_to_github()
     session["notice"] = "Sab items ko 'Nahi ❌' (0 gm / 0 L) par reset kar diya gaya hai."
     return redirect(url_for("dashboard"))
 
@@ -719,6 +731,8 @@ def logout():
 
 try:
     init_db()
+    with app.app_context():
+        restore_from_github()
 except Exception:
     pass
 
